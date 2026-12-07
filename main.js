@@ -438,7 +438,7 @@ function buildCabin({ x, z, num }) {
   cabinObjs.push({
     num, group: c, x, z, yaw: c.rotation.y, hw: W / 2, hd: D / 2,
     hinge, doorway, light, sign,
-    stand: c.localToWorld(new THREE.Vector3(-2.6, 0, D / 2 + 1.2)),    // 문 왼쪽 옆에 서는 자리
+    stand: c.localToWorld(new THREE.Vector3(-2.85, 0, D / 2 + 1.3)),    // 문 왼쪽 옆에 서는 자리
     giftAt: c.localToWorld(new THREE.Vector3(-1.27, 0.14, D / 2 + 0.75)), // 선물 상자 놓이는 자리 (계단 위)
     state: "closed",
   });
@@ -1227,6 +1227,139 @@ function whoosh() {
   src.connect(bp).connect(g).connect(c.destination); src.start(t);
 }
 
+/* ---------- 음악 (전부 코드로 합성, 파일 없음 · 곡은 모두 저작권이 끝난 전래 캐롤) ---------- */
+let musicBus = null, reverb = null, bgmGain = null, bgmOn = false, musicMuted = false;
+const BGM_VOL = 0.5;
+function musicOut() {
+  const c = audio(); if (!c) return null;
+  if (!musicBus) {
+    musicBus = c.createGain(); musicBus.connect(c.destination);
+    // 넓은 홀 울림
+    reverb = c.createConvolver();
+    const len = Math.floor(c.sampleRate * 2.6), ir = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    reverb.buffer = ir;
+    const wet = c.createGain(); wet.gain.value = 0.32; reverb.connect(wet).connect(musicBus);
+    bgmGain = c.createGain(); bgmGain.gain.value = 0; bgmGain.connect(musicBus); bgmGain.connect(reverb);
+  }
+  return c;
+}
+function setMusicMuted(m) {
+  musicMuted = m;
+  const c = musicOut(); if (!c) return;
+  musicBus.gain.cancelScheduledValues(c.currentTime);
+  musicBus.gain.setTargetAtTime(m ? 0 : 1, c.currentTime, 0.15);
+}
+// 악기
+function bellNote(c, dest, f, t, dur, vol) {
+  [[1, "sine", vol], [2, "triangle", vol * 0.25], [3.01, "sine", vol * 0.07]].forEach(([m, type, v]) => {
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.value = f * m;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.5, dur * 1.6));
+    o.connect(g).connect(dest); o.start(t); o.stop(t + Math.max(0.5, dur * 1.6) + 0.05);
+  });
+}
+function brassNote(c, dest, f, t, dur, vol) {
+  const g = c.createGain(), lp = c.createBiquadFilter();
+  lp.type = "lowpass"; lp.frequency.setValueAtTime(700, t); lp.frequency.linearRampToValueAtTime(2400, t + 0.08); lp.frequency.linearRampToValueAtTime(1600, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.05);
+  g.gain.setValueAtTime(vol, t + dur * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.15);
+  [-7, 7].forEach((det) => { const o = c.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.detune.value = det; o.connect(lp); o.start(t); o.stop(t + dur + 0.2); });
+  lp.connect(g).connect(dest);
+}
+function padChord(c, dest, freqs, t, dur, vol) {   // 현악 패드
+  const g = c.createGain(), lp = c.createBiquadFilter();
+  lp.type = "lowpass"; lp.frequency.value = 1400;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.35);
+  g.gain.setValueAtTime(vol, t + dur); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.6);
+  freqs.forEach((f) => [-10, 10].forEach((det) => { const o = c.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.detune.value = det; o.connect(lp); o.start(t); o.stop(t + dur + 0.7); }));
+  lp.connect(g).connect(dest);
+}
+function noiseHit(c, dest, t, len, hp, vol, pow = 3) {
+  const buf = c.createBuffer(1, Math.floor(c.sampleRate * len), c.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, pow);
+  const src = c.createBufferSource(); src.buffer = buf;
+  const f = c.createBiquadFilter(); f.type = "highpass"; f.frequency.value = hp;
+  const g = c.createGain(); g.gain.value = vol;
+  src.connect(f).connect(g).connect(dest); src.start(t);
+}
+function timpani(c, dest, t, f, vol) {
+  const o = c.createOscillator(), g = c.createGain();
+  o.frequency.setValueAtTime(f * 1.3, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.08);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+  o.connect(g).connect(dest); o.start(t); o.stop(t + 1.5);
+  noiseHit(c, dest, t, 0.08, 200, vol * 0.4, 4);
+}
+
+/* 배경 캐롤 : Jingle Bells (오르골 + 베이스 + 썰매 방울, 계속 반복) */
+function scheduleBgm(t0) {
+  const c = actx, dest = bgmGain;
+  const B = 493.88, C = 523.25, D = 587.33, G = 392, A = 440;
+  const v1 = [[B,1],[B,1],[B,2], [B,1],[B,1],[B,2], [B,1],[D,1],[G,1.5],[A,.5], [B,4],
+    [C,1],[C,1],[C,1.5],[C,.5], [C,1],[B,1],[B,1],[B,.5],[B,.5]];
+  const mel = [...v1, [B,1],[A,1],[A,1],[B,1], [A,2],[D,2], ...v1, [D,1],[D,1],[C,1],[A,1], [G,4]];
+  const roots = [98, 98, 98, 98, 130.81, 98, 110, 146.83, 98, 98, 98, 98, 130.81, 98, 146.83, 98];
+  const CH = { 98: [196, 246.94, 293.66], 130.81: [196, 261.63, 329.63], 110: [220, 277.18, 329.63], 146.83: [220, 293.66, 369.99] };
+  const beat = 0.32;
+  let t = t0;
+  mel.forEach(([f, len]) => { bellNote(c, dest, f * 2, t, len * beat, 0.16); t += len * beat; });
+  roots.forEach((r, bar) => {
+    const tb = t0 + bar * 4 * beat;
+    bellNote(c, dest, r, tb, beat * 1.8, 0.16); bellNote(c, dest, r * 1.5, tb + 2 * beat, beat * 1.8, 0.11);
+    padChord(c, dest, CH[r], tb, beat * 3.6, 0.012);
+    for (let k = 0; k < 4; k++) noiseHit(c, dest, tb + k * beat, 0.1, 6500, k % 2 ? 0.07 : 0.035);
+  });
+  return t0 + 64 * beat;
+}
+let bgmTimer = null;
+function startBgm() {
+  const c = musicOut(); if (!c || bgmOn) return;
+  bgmOn = true;
+  const loop = (t0) => {
+    const end = scheduleBgm(t0);
+    bgmTimer = setTimeout(() => loop(end), Math.max(0, (end - c.currentTime - 2) * 1000));
+  };
+  loop(c.currentTime + 0.3);
+  bgmGain.gain.setTargetAtTime(BGM_VOL, c.currentTime, 0.8);
+}
+function duckBgm(down) {
+  const c = actx; if (!c || !bgmGain) return;
+  bgmGain.gain.cancelScheduledValues(c.currentTime);
+  bgmGain.gain.setTargetAtTime(down ? 0 : BGM_VOL, c.currentTime, down ? 0.4 : 1.5);
+}
+
+/* 드론쇼 캐롤 : Joy to the World (금관 + 현악 + 팀파니 + 심벌, 웅장하게) */
+function grandCarol() {
+  const c = musicOut(); if (!c) return 0;
+  const out = c.createGain(); out.gain.value = 0.55; out.connect(musicBus); out.connect(reverb);
+  const D5 = 587.33, Cs5 = 554.37, B4 = 493.88, A4 = 440, G4 = 392, Fs4 = 369.99, E4 = 329.63, D4 = 293.66;
+  const mel = [[D5,1],[Cs5,.75],[B4,.25],[A4,1.5],[G4,.5],[Fs4,1],[E4,1],[D4,1.5],[A4,.5],[B4,1.5],[B4,.5],[Cs5,1.5],[Cs5,.5],[D5,2.5],
+    [D5,.5],[D5,.5],[Cs5,.5],[B4,.5],[A4,.75],[G4,.25],[Fs4,1], [D5,.5],[D5,.5],[Cs5,.5],[B4,.5],[A4,.75],[G4,.25],[Fs4,1],
+    [E4,1],[A4,1],[D5,4]];
+  const Dc = [146.83, 220, 293.66, 369.99], Gc = [196, 246.94, 293.66, 392], Ac = [220, 277.18, 329.63, 440];
+  const chords = [[0,4,Dc],[4,1,Gc],[5,1,Ac],[6,2,Dc],[8,2,Gc],[10,2,Ac],[12,4,Dc],[16,1,Dc],[17,1,Gc],[18,2,Dc],[20,1,Dc],[21,1,Gc],[22,2,Dc],[24,2,Ac],[26,4,Dc]];
+  const ROOT = new Map([[Dc, 73.42], [Gc, 98], [Ac, 110]]);
+  const beat = 0.55, t0 = c.currentTime + 0.1;
+  let t = t0;
+  mel.forEach(([f, len]) => {
+    brassNote(c, out, f, t, len * beat * 0.95, 0.05);
+    brassNote(c, out, f / 2, t, len * beat * 0.95, 0.04);
+    bellNote(c, out, f * 2, t, len * beat, 0.05);
+    t += len * beat;
+  });
+  chords.forEach(([b, len, ch]) => {
+    const tb = t0 + b * beat;
+    padChord(c, out, ch, tb, len * beat, 0.02);
+    brassNote(c, out, ROOT.get(ch), tb, len * beat * 0.9, 0.05);
+    timpani(c, out, tb, ROOT.get(ch), 0.5);
+  });
+  noiseHit(c, out, t0, 2.8, 3500, 0.35, 2);                       // 시작 심벌
+  noiseHit(c, out, t0 + 26 * beat, 3.5, 3500, 0.4, 2);            // 마지막 심벌
+  for (let k = 0; k < 6; k++) timpani(c, out, t0 + 26 * beat + k * 0.09, 73.42, 0.25);   // 팀파니 롤
+  return (t - t0) + 1.5;
+}
+
 /* ---------- 선물 상자 ---------- */
 function makeGiftBox(color, ribbon) {
   const g = new THREE.Group(), s = 0.6;
@@ -1365,6 +1498,9 @@ function faceTowards(x, z) { me.faceYaw = Math.atan2(x - me.x, z - me.z); }
 
 function knockAndOpen(c) {
   me.busy = true; me.target = null; keys.clear();
+  // 상자가 놓일 자리와 겹치지 않게 산타가 문 옆 정해진 자리로 살짝 이동
+  const sx = me.x, sz = me.z;
+  tween(0.35, (k) => { const e = easeOut(k); me.x = sx + (c.stand.x - sx) * e; me.z = sz + (c.stand.z - sz) * e; });
   faceTowards(c.giftAt.x, c.giftAt.z);
   me.st.knock = 1;
   [0.35, 0.7, 1.05].forEach((s) => after(s, knockSound));
@@ -1378,7 +1514,7 @@ function knockAndOpen(c) {
     box.group.scale.setScalar(0.001);
     scene.add(box.group);
     c.box = box;
-    c.boxObstacle = { x: c.giftAt.x, z: c.giftAt.z, r: 0.62 };
+    c.boxObstacle = { x: c.giftAt.x, z: c.giftAt.z, r: 0.85 };
     OBSTACLES.push(c.boxObstacle);
     after(0.5, () => tween(0.5, (k) => box.group.scale.setScalar(Math.max(0.001, BOX_SCALE * easeBack(k)))));
     after(1.1, () => { c.state = "open"; me.busy = false; me.faceYaw = null; });
@@ -1479,11 +1615,11 @@ function setFocus(c) {
     const D = c.hd * 2;
     c.cam = {
       // 정면 앞에서 문 · 선물 상자 · 산타 · 루돌프 · 팻말이 한눈에 보이게
-      pos: c.group.localToWorld(new THREE.Vector3(0.4, 3.1, D / 2 + 7.6)),
-      target: c.group.localToWorld(new THREE.Vector3(-1.3, 1.0, D / 2 + 0.8)),
+      pos: c.group.localToWorld(new THREE.Vector3(0.1, 3.1, D / 2 + 7.8)),
+      target: c.group.localToWorld(new THREE.Vector3(-1.6, 1.0, D / 2 + 0.8)),
     };
     // 루돌프는 문을 가리지 않게 카메라 반대편(창문 앞)으로 비켜섬
-    const rs = c.group.localToWorld(new THREE.Vector3(-3.7, 0, D / 2 + 2.3));
+    const rs = c.group.localToWorld(new THREE.Vector3(-4.1, 0, D / 2 + 2.5));
     c.rudSpot = { x: rs.x, z: rs.z };
   }
   camFocus = c.cam;
@@ -1710,43 +1846,6 @@ function pop(at = 0) {
 }
 
 
-/* ---------- 캐롤 : We Wish You a Merry Christmas (전래 민요, 저작권 없음) ---------- */
-function carol() {
-  const c = audio(); if (!c) return;
-  const N = { D: 293.66, E: 329.63, F: 369.99, G: 392, A: 440, B: 493.88, C: 523.25 };
-  // [음, 박자]  3/4박자, 못갖춘마디로 시작
-  const mel = [["D",1], ["G",1],["G",.5],["A",.5],["G",.5],["F",.5], ["E",1],["E",1],["E",1],
-    ["A",1],["A",.5],["B",.5],["A",.5],["G",.5], ["F",1],["D",1],["D",1],
-    ["B",1],["B",.5],["C",.5],["B",.5],["A",.5], ["G",1],["E",1],["D",.5],["D",.5], ["E",1],["A",1],["F",1], ["G",3]];
-  const bass = [98, 130.81, 110, 146.83, 123.47, 164.81, 130.81, 146.83, 98];   // 마디별 근음 (G C A D B E C D G)
-  const beat = 0.42, t0 = c.currentTime + 0.15;
-  const master = c.createGain(); master.gain.value = 0.22; master.connect(c.destination);
-  const bell = (f, t, dur, vol) => {
-    [[1, "sine", vol], [2, "triangle", vol * 0.25], [3.01, "sine", vol * 0.08]].forEach(([m, type, v]) => {
-      const o = c.createOscillator(), g = c.createGain();
-      o.type = type; o.frequency.value = f * m;
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.5, dur * 1.6));
-      o.connect(g).connect(master); o.start(t); o.stop(t + dur * 1.6 + 0.6);
-    });
-  };
-  const jingle = (t, vol) => {   // 썰매 방울
-    const len = 0.12, buf = c.createBuffer(1, c.sampleRate * len, c.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
-    const src = c.createBufferSource(); src.buffer = buf;
-    const hp = c.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 6000;
-    const g = c.createGain(); g.gain.value = vol;
-    src.connect(hp).connect(g).connect(master); src.start(t);
-  };
-  let t = t0, b = 0;
-  mel.forEach(([n, len]) => { bell(N[n] * 2, t, len * beat, 0.32); t += len * beat; });
-  // 반주 : 마디 첫 박에 베이스, 매 박마다 방울
-  for (let bar = 0; bar < bass.length; bar++) {
-    const tb = t0 + (1 + bar * 3) * beat;
-    bell(bass[bar], tb, beat * 2.5, 0.22);
-    for (let k = 0; k < 3; k++) jingle(tb + k * beat, k ? 0.12 : 0.2);
-  }
-}
 /* ---------- 6. 드론쇼 : "생일 축하해 / 진우야!" ---------- */
 let drones = null;
 function textPoints(lines, maxN) {
@@ -1818,7 +1917,9 @@ function startDrones() {
   const p = new THREE.Points(g, m); p.frustumCulled = false; scene.add(p);
   drones = { mesh: p, mat: m, t: 0 };
   // 드론이 뜨는 소리 (부드러운 상승 화음)
-  carol();
+  duckBgm(true);
+  const len = grandCarol();
+  after(len + 1, () => duckBgm(false));   // 웅장한 캐롤이 끝나면 배경 캐롤이 다시
 }
 
 /* ---------- 7. 전체 연출 ---------- */
@@ -1888,6 +1989,7 @@ function finaleParty() {
   // 빵빠레! 트리 둘레에서 꽃가루 대포 + 하늘 불꽃
   hintEl.textContent = "🎉";
   fxActive = true;
+  duckBgm(true);
   fanfare();
   me.st.jump = 1;
   const N = 8;
@@ -2005,7 +2107,16 @@ manager.onLoad = () => {
 document.getElementById("introBtn").addEventListener("click", () => {
   document.getElementById("intro").classList.remove("show");
   audio();   // 첫 터치로 효과음 준비
+  startBgm();
+  document.getElementById("musicBtn").hidden = false;
   canvas.focus();
 });
 manager.onError = (url) => console.warn("불러오기 실패:", url);
 renderer.setAnimationLoop(frame);
+
+// 🎵 버튼 : 음악 끄기 / 켜기
+document.getElementById("musicBtn").addEventListener("click", (e) => {
+  setMusicMuted(!musicMuted);
+  e.currentTarget.classList.toggle("off", musicMuted);
+  e.currentTarget.textContent = musicMuted ? "🔇" : "🎵";
+});
