@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0b1430" />
+<title>Happy Birthday</title>
+<style>
+  :root { --cream: #fff6e8; --gold: #ffc46b; --night: #0b1430; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); color: var(--cream);
+    font-family: "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", system-ui, sans-serif; }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+
+  .title {
+    position: fixed; top: max(18px, env(safe-area-inset-top)); left: 0; right: 0; text-align: center; pointer-events: none;
+    font-family: "Georgia", "Times New Roman", serif; font-style: italic; letter-spacing: .5px;
+    font-size: clamp(26px, 6vw, 44px); color: var(--cream);
+    text-shadow: 0 0 22px rgba(255, 180, 90, .55), 0 2px 10px rgba(0,0,0,.45);
+    opacity: 0; transition: opacity 1.2s ease .3s;
+  }
+  .title small { display: block; font-style: normal; font-size: clamp(12px, 3.4vw, 15px); letter-spacing: .3px; opacity: .85; margin-top: 6px; padding: 0 16px;
+    font-family: "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", system-ui, sans-serif; word-break: keep-all; }
+  @media (max-width: 520px) { .title { top: max(52px, calc(env(safe-area-inset-top) + 40px)); } }
+  .hint {
+    position: fixed; bottom: max(18px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+    padding: 8px 14px; border-radius: 999px; font-size: 13px; white-space: nowrap;
+    background: rgba(10, 18, 44, .45); border: 1px solid rgba(255,255,255,.15); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    pointer-events: none; opacity: 0; transition: opacity 1.2s ease .8s;
+  }
+  .peers {
+    position: fixed; top: max(14px, env(safe-area-inset-top)); right: 14px; padding: 6px 11px; border-radius: 999px; font-size: 12px;
+    background: rgba(10, 18, 44, .45); border: 1px solid rgba(255,255,255,.15); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    pointer-events: none; opacity: 0; transition: opacity 1.2s ease .8s;
+  }
+  body.ready .title, body.ready .hint, body.ready .peers { opacity: 1; }
+
+  .toast {
+    position: fixed; left: 50%; top: 22%; transform: translate(-50%, 8px); z-index: 5;
+    padding: 10px 18px; border-radius: 16px; font-size: 16px; font-weight: 700; white-space: nowrap;
+    background: rgba(200, 50, 50, .85); color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  .ask {
+    position: fixed; left: 50%; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 52px); z-index: 6;
+    width: min(360px, calc(100% - 32px)); padding: 18px 18px 16px; border-radius: 22px; text-align: center;
+    background: rgba(255, 246, 232, .96); color: #2b2140; box-shadow: 0 18px 50px rgba(0,0,0,.45);
+    transform: translate(-50%, 20px) scale(.55); opacity: 0; pointer-events: none;
+    transition: opacity .2s, transform .2s;
+  }
+  .ask.show { opacity: 1; pointer-events: auto; transform: translate(-50%, 0) scale(1); animation: askPop .45s cubic-bezier(.3,1.6,.5,1); }
+  .ask-title { font-size: 13px; font-weight: 700; color: #c8283a; letter-spacing: .5px; }
+  .ask-text { font-size: clamp(20px, 5.6vw, 25px); font-weight: 800; margin: 6px 0 2px; word-break: keep-all; }
+  .ask-text.big { font-size: clamp(54px, 15vw, 72px); line-height: 1.15; margin: 4px 0 0; }
+  .ask-btn {
+    margin-top: 12px; border: none; border-radius: 999px; padding: 13px 26px; font-size: 17px; font-weight: 800; cursor: pointer;
+    background: linear-gradient(180deg, #e0404a, #b8202c); color: #fff; box-shadow: 0 5px 0 #8a1620; transition: transform .08s, box-shadow .08s;
+  }
+  .ask-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #8a1620; }
+  .ask-btn[hidden] { display: none; }
+  @keyframes askPop { 0% { transform: translate(-50%, 24px) scale(.5); } 100% { transform: translate(-50%, 0) scale(1); } }
+  .wish {
+    position: fixed; left: 50%; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 52px); z-index: 7;
+    width: min(360px, calc(100% - 28px)); padding: 14px 18px 14px; border-radius: 20px; text-align: center; color: #3a2a4a;
+    background: repeating-linear-gradient(180deg, #fffaf0 0 29px, #f1dcc4 29px 30px); border: 2px solid #f0c9a0;
+    box-shadow: 0 0 0 6px rgba(255, 246, 232, .25), 0 22px 60px rgba(0,0,0,.5);
+    transform: translate(-50%, 30px) scale(.5); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
+  }
+  .wish.show { opacity: 1; pointer-events: auto; transform: translate(-50%, 0) scale(1); animation: askPop .5s cubic-bezier(.3,1.6,.5,1); }
+  .wish-title { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: clamp(26px, 7vw, 34px); white-space: nowrap;
+    color: #c8283a; letter-spacing: 1px; text-shadow: 0 2px 0 #ffd9a0; }
+  .wish-sub { font-size: 13px; opacity: .75; margin: 0 0 4px; }
+  .wish textarea { width: 100%; min-height: 62px; resize: none; border: none; outline: none; background: transparent; padding: 4px 6px;
+    font: 500 18px/30px "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", system-ui, sans-serif; color: #3a2a4a; text-align: center; }
+  .wish textarea::placeholder { color: #b9a08a; }
+  .wish .ask-btn:disabled { opacity: .45; cursor: default; }
+  .intro { position: fixed; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center; padding: 12px;
+    background: rgba(6, 10, 28, .45); opacity: 0; pointer-events: none; transition: opacity .35s; }
+  .intro.show { opacity: 1; pointer-events: auto; }
+  .intro-card { width: min(440px, 100%); padding: 22px 16px 18px; border-radius: 24px; text-align: center; color: #2b2140;
+    background: rgba(255, 246, 232, .97); box-shadow: 0 22px 60px rgba(0,0,0,.5); transform: scale(.6); transition: transform .45s cubic-bezier(.3,1.6,.5,1); }
+  .intro.show .intro-card { transform: scale(1); }
+  .intro-emoji { font-size: 42px; line-height: 1; }
+  .intro-text { font-size: clamp(11px, 3.45vw, 16px); font-weight: 700; line-height: 1.75; margin: 12px 0 4px; white-space: nowrap; }
+  .intro-text b { color: #c8283a; }
+  #loader {
+    position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: radial-gradient(ellipse at 50% 40%, #1b2a57 0%, #0b1430 70%); transition: opacity .8s ease;
+  }
+  #loader.hide { opacity: 0; pointer-events: none; }
+  #loader .tree { font-size: 46px; animation: bob 1.6s ease-in-out infinite; }
+  #loader .bar { width: 180px; height: 4px; border-radius: 99px; background: rgba(255,255,255,.15); overflow: hidden; }
+  #loader .fill { height: 100%; width: 0; background: linear-gradient(90deg, #ff9a4a, var(--gold)); transition: width .2s; }
+  #loader .txt { font-size: 13px; opacity: .7; }
+  #loader.err .txt { color: #ffb3b3; opacity: 1; white-space: pre-line; text-align: center; }
+  @keyframes bob { 50% { transform: translateY(-6px); } }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.min.js",
+    "three/addons/": "./vendor/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="3D 크리스마스 마을"></canvas>
+
+<div class="title">Happy birthday<small>양진우의 26번째 생일을 축하하는 방법을 소개합니다</small></div>
+<div class="hint" id="hint">WASD·방향키·바닥 터치로 걷기 · 오두막 문 앞으로 가 봐</div>
+<div class="peers" id="peers" hidden>🎅 접속자 1명</div>
+<div class="toast" id="toast"></div>
+<div class="ask" id="ask" role="dialog" aria-live="polite">
+  <div class="ask-title" id="askTitle"></div>
+  <div class="ask-text" id="askText"></div>
+  <button class="ask-btn" id="askBtn" type="button"></button>
+</div>
+
+<div class="wish" id="wish" role="dialog" aria-label="소원 적기">
+  <div class="wish-title">MAKE A WISH!</div>
+  <div class="wish-sub">별에게 보낼 소원을 적어 주세요 ⭐</div>
+  <textarea id="wishText" maxlength="60" rows="3" placeholder="여기에 소원을 적어 줘"></textarea>
+  <button class="ask-btn" id="wishBtn" type="button" disabled>💌 별에게 보내기</button>
+</div>
+
+<div class="intro" id="intro" role="dialog" aria-label="안내">
+  <div class="intro-card">
+    <div class="intro-emoji">🏡🎁</div>
+    <div class="intro-text"><b>1번부터 5번</b> 팻말이 적힌 오두막이 있습니다.<br>순서대로 오두막을 찾아가 선물을 받아가세요!</div>
+    <button class="ask-btn" id="introBtn" type="button">🎅 시작하기</button>
+  </div>
+</div>
+
+<div id="loader">
+  <div class="tree">🎄</div>
+  <div class="bar"><div class="fill" id="loadFill"></div></div>
+  <div class="txt" id="loadTxt">마을을 짓는 중…</div>
+</div>
+
+<script>
+  // file:// 로 열면 모듈을 불러올 수 없어서 안내
+  if (location.protocol === "file:") {
+    const l = document.getElementById("loader");
+    l.classList.add("err");
+    document.getElementById("loadTxt").textContent =
+      "이 페이지는 웹 서버에서 열어야 해요.\n폴더에서  node server.mjs  실행 후\nhttp://localhost:8000 으로 접속해 주세요.";
+  }
+</script>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
